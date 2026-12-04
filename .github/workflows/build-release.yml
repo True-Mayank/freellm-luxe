@@ -1,0 +1,276 @@
+name: Build LUXE Music APK / AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8 -XX:+HeapDumpOnOutOfMemoryError"
+  GRADLE_VERSION: "8.9"
+
+jobs:
+  # ---------------------------------------------------------
+  # LINT & UNIT TESTS (runs on every PR/push)
+  # ---------------------------------------------------------
+  lint-and-test:
+    name: Lint & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # needed for gradle version catalog
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          build-tools: 35.0.0
+          cmake-version: 3.22.1
+          accept-licenses: true
+
+      - name: Grant Gradle Permission
+        run: chmod +x ./gradlew
+
+      - name: Run Lint (Release)
+        run: ./gradlew lintRelease --no-daemon --stacktrace
+
+      - name: Run Unit Tests
+        run: ./gradlew testReleaseUnitTest --no-daemon --stacktrace
+
+      - name: Upload Lint Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-release.html
+          retention-days: 30
+
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: app/build/reports/tests/testReleaseUnitTest/index.html
+          retention-days: 30
+
+  # ---------------------------------------------------------
+  # BUILD DEBUG APK (for internal testing)
+  # ---------------------------------------------------------
+  build-debug:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: lint-and-test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          build-tools: 35.0.0
+          cmake-version: 3.22.1
+          accept-licenses: true
+
+      - name: Grant Gradle Permission
+        run: chmod +x ./gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK Exists
+        run: |
+          ls -la app/build/outputs/apk/debug/
+          test -f app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUXE-Music-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Debug Mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-mapping
+          path: app/build/outputs/mapping/debug/
+          retention-days: 30
+
+  # ---------------------------------------------------------
+  # BUILD RELEASE AAB (for Play Store)
+  # Only runs on: main branch pushes, tags, manual dispatch
+  # ---------------------------------------------------------
+  build-release:
+    name: Build Release AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: lint-and-test
+    if: github.event_name != 'pull_request'
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          build-tools: 35.0.0
+          cmake-version: 3.22.1
+          accept-licenses: true
+
+      - name: Decode Keystore
+        if: env.KEYSTORE_BASE64 != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$KEYSTORE_BASE64" | base64 --decode > keystore.jks
+          echo "KEYSTORE_PATH=$PWD/keystore.jks" >> $GITHUB_ENV
+          echo "✅ Keystore decoded to $PWD/keystore.jks"
+
+      - name: Grant Gradle Permission
+        run: chmod +x ./gradlew
+
+      - name: Build Release AAB
+        run: ./gradlew bundleRelease --no-daemon --stacktrace
+
+      - name: Verify AAB Exists
+        run: |
+          ls -la app/build/outputs/bundle/release/
+          test -f app/build/outputs/bundle/release/app-release.aab
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUXE-Music-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Upload ProGuard Mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proguard-mapping-release
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 90
+
+      - name: Upload Release APK (for direct install testing)
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        continue-on-error: true
+
+      - name: Upload Release APK Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUXE-Music-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+  # ---------------------------------------------------------
+  # CREATE GITHUB RELEASE (when tag is pushed)
+  # ---------------------------------------------------------
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: build-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Download Release AAB
+        uses: actions/download-artifact@v4
+        with:
+          name: LUXE-Music-release-aab
+          path: release/
+
+      - name: Download Release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: LUXE-Music-release-apk
+          path: release/
+        continue-on-error: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/app-release.aab
+            release/app-release.apk
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          tag_name: ${{ github.ref_name }}
+          name: "LUXE Music ${{ github.ref_name }}"
+
+  # ---------------------------------------------------------
+  # DEPLOY TO PLAY STORE (optional - requires service account)
+  # ---------------------------------------------------------
+  # deploy-play-store:
+  #   name: Deploy to Play Store (Internal Testing)
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 20
+  #   needs: build-release
+  #   if: github.event_name == 'release' && github.event.action == 'published'
+  #   env:
+  #     PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+  #     PACKAGE_NAME: com.luxe.music
+  #   steps:
+  #     - name: Download Release AAB
+  #       uses: actions/download-artifact@v4
+  #       with:
+  #         name: LUXE-Music-release-aab
+  #         path: release/
+  #     - name: Deploy to Play Store Internal Testing
+  #       uses: r0adkll/upload-google-play@v1
+  #       with:
+  #         serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+  #         packageName: com.luxe.music
+  #         releaseFiles: release/app-release.aab
+  #         track: internal
+  #         status: completed
