@@ -1,0 +1,6 @@
+# Gradle daemon & cache
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
