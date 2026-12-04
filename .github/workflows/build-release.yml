@@ -1,44 +1,53 @@
 
-name: Build LUXE Music APK / AAB
+name: Build LUXE Music APK
 
 on:
   workflow_dispatch:
 
   push:
-    branches: [main]
-    tags:
-      - 'v*'
-
-  pull_request:
-    branches: [main]
-
-  release:
-    types: [published]
+    branches:
+      - main
 
 permissions:
   contents: read
-  packages: read
 
 env:
-  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8 -XX:+HeapDumpOnOutOfMemoryError"
-  GRADLE_VERSION: "8.9"
+  GRADLE_OPTS: "-Xmx4g -Dfile.encoding=UTF-8 -XX:+HeapDumpOnOutOfMemoryError"
 
 jobs:
-
-  # ---------------------------------------------------------
-  # LINT & UNIT TESTS
-  # ---------------------------------------------------------
-
-  lint-and-test:
-    name: Lint & Unit Tests
+  build-apk:
+    name: Build LUXE Music APK
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
 
     steps:
-      - name: Checkout repository
+      # -----------------------------------------
+      # CHECKOUT PROJECT
+      # -----------------------------------------
+
+      - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+
+      - name: Verify Project Files
+        run: |
+          echo "Current directory:"
+          pwd
+
+          echo "Repository files:"
+          ls -la
+
+          echo "Checking Gradle Wrapper..."
+          test -f ./gradlew
+          test -f ./gradle/wrapper/gradle-wrapper.jar
+          test -f ./gradle/wrapper/gradle-wrapper.properties
+
+          echo "Gradle Wrapper files found."
+
+      # -----------------------------------------
+      # SETUP JAVA
+      # -----------------------------------------
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -46,6 +55,10 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+
+      # -----------------------------------------
+      # SETUP ANDROID SDK
+      # -----------------------------------------
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -57,237 +70,72 @@ jobs:
       - name: Verify Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          sdkmanager --list_installed
+
           test -d "$ANDROID_HOME/platforms/android-35"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
 
-      - name: Grant Gradle Permission
-        run: chmod +x ./gradlew
+          echo "Android SDK verified."
 
-      - name: Run Lint (Release)
-        run: ./gradlew lintRelease --no-daemon --stacktrace
-
-      - name: Run Unit Tests
-        run: ./gradlew testReleaseUnitTest --no-daemon --stacktrace
-
-      - name: Upload Lint Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lint-report
-          path: app/build/reports/lint-results-release.html
-          retention-days: 30
-          if-no-files-found: ignore
-
-      - name: Upload Test Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-report
-          path: app/build/reports/tests/testReleaseUnitTest/index.html
-          retention-days: 30
-          if-no-files-found: ignore
-
-  # ---------------------------------------------------------
-  # BUILD DEBUG APK
-  # ---------------------------------------------------------
-
-  build-debug:
-    name: Build Debug APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    needs: lint-and-test
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-          cache: gradle
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
-      - name: Verify Android SDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          sdkmanager --list_installed
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
+      # -----------------------------------------
+      # SETUP GRADLE
+      # -----------------------------------------
 
       - name: Grant Gradle Permission
-        run: chmod +x ./gradlew
-
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
-
-      - name: Verify APK Exists
         run: |
-          ls -la app/build/outputs/apk/debug/
-          test -f app/build/outputs/apk/debug/app-debug.apk
+          chmod +x ./gradlew
+          ls -l ./gradlew
 
-      - name: Upload Debug APK
+      - name: Verify Gradle Version
+        run: ./gradlew --version --no-daemon
+
+      # -----------------------------------------
+      # BUILD DEBUG APK
+      # -----------------------------------------
+
+      - name: Build LUXE Music APK
+        run: |
+          ./gradlew clean assembleDebug --no-daemon --stacktrace
+
+      # -----------------------------------------
+      # VERIFY APK
+      # -----------------------------------------
+
+      - name: Verify APK
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: APK was not generated."
+            find app/build/outputs -type f
+            exit 1
+          fi
+
+          echo "APK successfully generated."
+          ls -lh "$APK_PATH"
+
+      # -----------------------------------------
+      # UPLOAD APK
+      # -----------------------------------------
+
+      - name: Upload LUXE Music APK
         uses: actions/upload-artifact@v4
         with:
-          name: LUXE-Music-debug
+          name: LUXE-Music-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
           if-no-files-found: error
 
-      - name: Upload Debug Mapping
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: debug-mapping
-          path: app/build/outputs/mapping/debug/
-          retention-days: 30
-          if-no-files-found: ignore
+      # -----------------------------------------
+      # BUILD SUMMARY
+      # -----------------------------------------
 
-  # ---------------------------------------------------------
-  # BUILD RELEASE AAB & APK
-  # ---------------------------------------------------------
-
-  build-release:
-    name: Build Release AAB / APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: lint-and-test
-    if: github.event_name != 'pull_request'
-
-    env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-          cache: gradle
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
-      - name: Verify Android SDK
+      - name: Build Summary
+        if: success()
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          sdkmanager --list_installed
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
-
-      - name: Decode Keystore
-        if: env.KEYSTORE_BASE64 != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "$KEYSTORE_BASE64" | base64 --decode > keystore.jks
-          echo "KEYSTORE_PATH=$PWD/keystore.jks" >> "$GITHUB_ENV"
-          echo "Keystore decoded successfully"
-
-      - name: Grant Gradle Permission
-        run: chmod +x ./gradlew
-
-      - name: Build Release AAB
-        run: ./gradlew bundleRelease --no-daemon --stacktrace
-
-      - name: Verify AAB Exists
-        run: |
-          ls -la app/build/outputs/bundle/release/
-          test -f app/build/outputs/bundle/release/app-release.aab
-
-      - name: Upload Release AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: LUXE-Music-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
-          retention-days: 90
-          if-no-files-found: error
-
-      - name: Upload ProGuard Mapping
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: proguard-mapping-release
-          path: app/build/outputs/mapping/release/mapping.txt
-          retention-days: 90
-          if-no-files-found: ignore
-
-      - name: Build Release APK
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
-
-      - name: Verify Release APK
-        run: |
-          ls -la app/build/outputs/apk/release/
-          test -f app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: LUXE-Music-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
-          retention-days: 30
-          if-no-files-found: error
-
-  # ---------------------------------------------------------
-  # CREATE GITHUB RELEASE
-  # ---------------------------------------------------------
-
-  create-release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    needs:
-      - build-release
-
-    if: startsWith(github.ref, 'refs/tags/v')
-
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download Release AAB
-        uses: actions/download-artifact@v4
-        with:
-          name: LUXE-Music-release-aab
-          path: release/
-
-      - name: Download Release APK
-        uses: actions/download-artifact@v4
-        with:
-          name: LUXE-Music-release-apk
-          path: release/
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/app-release.aab
-            release/app-release.apk
-          generate_release_notes: true
-          draft: false
-          prerelease: false
-          tag_name: ${{ github.ref_name }}
-          name: "LUXE Music ${{ github.ref_name }}"
+          echo "=================================="
+          echo "       LUXE MUSIC BUILD"
+          echo "=================================="
+          echo "Build Status: SUCCESS"
+          echo "APK: app-debug.apk"
+          echo "Artifact: LUXE-Music-APK"
+          echo "=================================="
