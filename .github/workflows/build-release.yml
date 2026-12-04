@@ -42,8 +42,14 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           api-level: 35
+          ndk-version: r27b
           build-tools: 35.0.0
           cmake-version: 3.22.1
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+            cmdline-tools;latest
           accept-licenses: true
 
       - name: Grant Gradle Permission
@@ -96,8 +102,14 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           api-level: 35
+          ndk-version: r27b
           build-tools: 35.0.0
           cmake-version: 3.22.1
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+            cmdline-tools;latest
           accept-licenses: true
 
       - name: Grant Gradle Permission
@@ -159,8 +171,14 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           api-level: 35
+          ndk-version: r27b
           build-tools: 35.0.0
           cmake-version: 3.22.1
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+            cmdline-tools;latest
           accept-licenses: true
 
       - name: Decode Keystore
@@ -247,30 +265,3 @@ jobs:
           prerelease: false
           tag_name: ${{ github.ref_name }}
           name: "LUXE Music ${{ github.ref_name }}"
-
-  # ---------------------------------------------------------
-  # DEPLOY TO PLAY STORE (optional - requires service account)
-  # ---------------------------------------------------------
-  # deploy-play-store:
-  #   name: Deploy to Play Store (Internal Testing)
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 20
-  #   needs: build-release
-  #   if: github.event_name == 'release' && github.event.action == 'published'
-  #   env:
-  #     PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
-  #     PACKAGE_NAME: com.luxe.music
-  #   steps:
-  #     - name: Download Release AAB
-  #       uses: actions/download-artifact@v4
-  #       with:
-  #         name: LUXE-Music-release-aab
-  #         path: release/
-  #     - name: Deploy to Play Store Internal Testing
-  #       uses: r0adkll/upload-google-play@v1
-  #       with:
-  #         serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
-  #         packageName: com.luxe.music
-  #         releaseFiles: release/app-release.aab
-  #         track: internal
-  #         status: completed
