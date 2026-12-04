@@ -1,11 +1,17 @@
+
 name: Build LUXE Music APK / AAB
 
 on:
   workflow_dispatch:
+
   push:
     branches: [main]
+    tags:
+      - 'v*'
+
   pull_request:
     branches: [main]
+
   release:
     types: [published]
 
@@ -18,18 +24,21 @@ env:
   GRADLE_VERSION: "8.9"
 
 jobs:
+
   # ---------------------------------------------------------
-  # LINT & UNIT TESTS (runs on every PR/push)
+  # LINT & UNIT TESTS
   # ---------------------------------------------------------
+
   lint-and-test:
     name: Lint & Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # needed for gradle version catalog
+          fetch-depth: 0
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -39,18 +48,18 @@ jobs:
           cache: gradle
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          api-level: 35
-          ndk-version: r27b
-          build-tools: 35.0.0
-          cmake-version: 3.22.1
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            cmdline-tools;latest
-          accept-licenses: true
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
 
       - name: Grant Gradle Permission
         run: chmod +x ./gradlew
@@ -68,6 +77,7 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-release.html
           retention-days: 30
+          if-no-files-found: ignore
 
       - name: Upload Test Report
         if: always()
@@ -76,15 +86,18 @@ jobs:
           name: test-report
           path: app/build/reports/tests/testReleaseUnitTest/index.html
           retention-days: 30
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------
-  # BUILD DEBUG APK (for internal testing)
+  # BUILD DEBUG APK
   # ---------------------------------------------------------
+
   build-debug:
     name: Build Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: lint-and-test
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -99,18 +112,18 @@ jobs:
           cache: gradle
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          api-level: 35
-          ndk-version: r27b
-          build-tools: 35.0.0
-          cmake-version: 3.22.1
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            cmdline-tools;latest
-          accept-licenses: true
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
 
       - name: Grant Gradle Permission
         run: chmod +x ./gradlew
@@ -138,22 +151,25 @@ jobs:
           name: debug-mapping
           path: app/build/outputs/mapping/debug/
           retention-days: 30
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------
-  # BUILD RELEASE AAB (for Play Store)
-  # Only runs on: main branch pushes, tags, manual dispatch
+  # BUILD RELEASE AAB & APK
   # ---------------------------------------------------------
+
   build-release:
-    name: Build Release AAB
+    name: Build Release AAB / APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: lint-and-test
     if: github.event_name != 'pull_request'
+
     env:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -168,18 +184,18 @@ jobs:
           cache: gradle
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          api-level: 35
-          ndk-version: r27b
-          build-tools: 35.0.0
-          cmake-version: 3.22.1
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            cmdline-tools;latest
-          accept-licenses: true
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
 
       - name: Decode Keystore
         if: env.KEYSTORE_BASE64 != ''
@@ -187,8 +203,8 @@ jobs:
         run: |
           set -euo pipefail
           echo "$KEYSTORE_BASE64" | base64 --decode > keystore.jks
-          echo "KEYSTORE_PATH=$PWD/keystore.jks" >> $GITHUB_ENV
-          echo "✅ Keystore decoded to $PWD/keystore.jks"
+          echo "KEYSTORE_PATH=$PWD/keystore.jks" >> "$GITHUB_ENV"
+          echo "Keystore decoded successfully"
 
       - name: Grant Gradle Permission
         run: chmod +x ./gradlew
@@ -216,30 +232,41 @@ jobs:
           name: proguard-mapping-release
           path: app/build/outputs/mapping/release/mapping.txt
           retention-days: 90
+          if-no-files-found: ignore
 
-      - name: Upload Release APK (for direct install testing)
+      - name: Build Release APK
         run: ./gradlew assembleRelease --no-daemon --stacktrace
-        continue-on-error: true
 
-      - name: Upload Release APK Artifact
-        if: always()
+      - name: Verify Release APK
+        run: |
+          ls -la app/build/outputs/apk/release/
+          test -f app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: LUXE-Music-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+          if-no-files-found: error
 
   # ---------------------------------------------------------
-  # CREATE GITHUB RELEASE (when tag is pushed)
+  # CREATE GITHUB RELEASE
   # ---------------------------------------------------------
+
   create-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: build-release
+
+    needs:
+      - build-release
+
     if: startsWith(github.ref, 'refs/tags/v')
+
     permissions:
       contents: write
+
     steps:
       - name: Download Release AAB
         uses: actions/download-artifact@v4
@@ -252,9 +279,8 @@ jobs:
         with:
           name: LUXE-Music-release-apk
           path: release/
-        continue-on-error: true
 
-      - name: Create Release
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
